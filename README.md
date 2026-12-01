@@ -13,7 +13,7 @@ While the replacement has a successful snapshot, it hides the built-in Git summa
 Requires BB 0.46.0 or later and Plugin SDK 0.6.37 compatibility.
 
 ```sh
-bb plugin install git:https://github.com/Velklish/bb-plugin-focused-diff.git@v0.1.1
+bb plugin install git:https://github.com/Velklish/bb-plugin-focused-diff.git@v0.1.2
 ```
 
 Open **Settings → Installed plugins → Focused Diff** and choose **Enabled Project**. The default is disabled. Each installation enables one Project. Clear the selection to stop tracking; change it to enable another Project.
