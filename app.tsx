@@ -67,14 +67,14 @@ function useEnabledProject(threadId: string) {
   const key = JSON.stringify([threadId, values?.project, context.projectId]);
   const [result, setResult] = useState<{ key: string; enabled: boolean; error: string | null } | null>(null);
   useEffect(() => {
-    if (!values?.project) return;
+    if (!threadId) return;
     let disposed = false;
     void rpc.call("scope", { threadId }).then(scope => {
       if (!disposed) setResult({ key, enabled: scope.enabled, error: null });
     }, cause => { if (!disposed) setResult({ key, enabled: false, error: cause instanceof Error ? cause.message : String(cause) }); });
     return () => { disposed = true; };
-  }, [rpc, threadId, key, values?.project]);
-  return result?.key === key && values?.project ? result : { enabled: false, error: null };
+  }, [rpc, threadId, key]);
+  return result?.key === key ? result : { enabled: false, error: null };
 }
 function ChangesBanner() {
   const composer = useComposer();
@@ -88,18 +88,21 @@ function ChangeSection({ repository, files, layer }: { repository: RepositoryCha
   if (!files.length) return null;
   const tally = totals([{ ...repository, files }]), title = layer === "committed" ? "Committed" : "Uncommitted";
   return <section className="min-w-0">
-    <button type="button" className="flex min-h-7 w-full min-w-0 items-center gap-1.5 rounded px-2 py-1 text-left text-xs hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(value => !value)}>
-      <Icon name="FileDiff" className="size-3.5 shrink-0 text-muted-foreground" /><span>{title}</span>
-      <span className="shrink-0 text-muted-foreground">· {tally.files} file{tally.files === 1 ? "" : "s"},</span><Tally {...tally} />
-      {layer === "committed" && repository.baseBranch ? <span className="min-w-0 truncate text-muted-foreground" title={`Compared with ${repository.baseBranch}`}>vs {repository.baseBranch}</span> : null}
+    <button type="button" className="flex min-h-7 w-full min-w-0 items-center gap-1.5 rounded px-2 py-1 text-left text-xs hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:min-h-11" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(value => !value)}>
+      <Icon name="FileDiff" className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 @min-[24rem]:flex-nowrap">
+        <span>{title}</span>
+        <span className="shrink-0 text-muted-foreground">· {tally.files} file{tally.files === 1 ? "" : "s"},</span><Tally {...tally} />
+        {layer === "committed" && repository.baseBranch ? <span className="min-w-0 truncate text-muted-foreground" title={`Compared with ${repository.baseBranch}`}>vs {repository.baseBranch}</span> : null}
+      </span>
       <Icon name={expanded ? "ChevronUp" : "ChevronDown"} className="ml-auto size-3 shrink-0 text-muted-foreground" />
     </button>
     <div id={id} hidden={!expanded} className="max-h-32 overflow-y-auto py-0.5">
-      {files.map(file => <button type="button" key={file.path} className="flex min-h-6 w-full min-w-0 items-center gap-2 rounded px-2 py-0.5 text-left text-xs hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path} aria-label={`Open ${title} diff for ${repository.label}/${file.path}`} onClick={() => {
+      {files.map(file => <button type="button" key={file.path} className="flex min-h-6 w-full min-w-0 items-center gap-2 rounded px-2 py-0.5 text-left text-xs hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:min-h-11" title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path} aria-label={`Open ${title} diff for ${repository.label}/${file.path}`} onClick={() => {
         panel.openTab({ tab: diffTab, title: file.path, params: { repositoryPath: repository.path, label: repository.label, path: file.path, layer, ...(layer === "committed" && repository.baseBranch ? { baseBranch: repository.baseBranch } : {}) } });
       }}>
         <span className="w-4 shrink-0 text-center text-muted-foreground">{file.status === "??" ? "A?" : file.status.trim()}</span>
-        <span className="min-w-0 flex-1 truncate">{file.oldPath ? `${file.oldPath} → ` : ""}{file.path}</span>
+        <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere] @min-[24rem]:line-clamp-none @min-[24rem]:truncate">{file.oldPath ? `${file.oldPath} → ` : ""}{file.path}</span>
         {file.notice || file.binary ? <span className="shrink-0 text-muted-foreground" title={file.notice || undefined}>{file.status === "U" ? "Conflict" : file.binary ? "Binary" : "Large file"}</span> : <Tally additions={file.additions} deletions={file.deletions} />}
       </button>)}
     </div>
@@ -124,11 +127,13 @@ function CheckoutGroup({ checkout, threadId, repositoryPath, showHeader }: { che
   const showName = checkout.path !== repositoryPath && name !== checkout.branch;
   const tally = expanded ? null : totals([checkout]);
   return <section className="min-w-0">
-    {showHeader ? <button type="button" className="flex min-h-7 w-full min-w-0 items-center gap-1.5 rounded px-2 py-1 text-left text-xs hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" title={`${checkout.branch}\n${checkout.path}`} aria-expanded={expanded} aria-controls={id} aria-label={`${expanded ? "Collapse" : "Expand"} checkout ${checkout.label}`} onClick={toggle}>
+    {showHeader ? <button type="button" className="flex min-h-7 w-full min-w-0 items-center gap-1.5 rounded px-2 py-1 text-left text-xs hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:min-h-11" title={`${checkout.branch}\n${checkout.path}`} aria-expanded={expanded} aria-controls={id} aria-label={`${expanded ? "Collapse" : "Expand"} checkout ${checkout.label}`} onClick={toggle}>
       <Icon name={expanded ? "ChevronDown" : "ChevronRight"} className="size-3 shrink-0 text-muted-foreground" />
       <Icon name="GitBranch" className="size-3 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 truncate font-medium">{checkout.branch}</span>
-      {showName ? <span className="min-w-0 truncate text-muted-foreground"><span aria-hidden="true">· </span>{name}</span> : null}
+      <span className="flex min-w-0 flex-1 flex-col gap-x-1.5 @min-[24rem]:flex-row @min-[24rem]:items-center">
+        <span className="min-w-0 truncate font-medium">{checkout.branch}</span>
+        {showName ? <span className="min-w-0 truncate text-muted-foreground"><span aria-hidden="true" className="hidden @min-[24rem]:inline">· </span>{name}</span> : null}
+      </span>
       {tally ? <>
         <span className="ml-auto shrink-0 text-muted-foreground">{tally.files} file{tally.files === 1 ? "" : "s"}</span>
         <Tally {...tally} />
@@ -137,7 +142,7 @@ function CheckoutGroup({ checkout, threadId, repositoryPath, showHeader }: { che
     <div id={id} hidden={showHeader && !expanded} className={showHeader ? "ml-3 space-y-1 border-l border-border pl-2" : "space-y-1"}>
       <ChangeSection repository={checkout} files={checkout.files.filter(file => file.layer !== "committed")} layer="uncommitted" />
       <ChangeSection repository={checkout} files={checkout.files.filter(file => file.layer === "committed")} layer="committed" />
-      {checkout.comparisonError ? <p role="alert" className="px-2 py-1 text-xs text-destructive">{checkout.comparisonError}</p> : null}
+      {checkout.comparisonError ? <p role="alert" className="px-2 py-1 text-xs text-destructive [overflow-wrap:anywhere]">{checkout.comparisonError}</p> : null}
     </div>
   </section>;
 }
@@ -169,10 +174,12 @@ function RepositoryGroup({ checkouts, threadId }: { checkouts: RepositoryChanges
   const tally = totals(checkouts);
   const id = useId();
   return <section className="min-w-0 border-t border-border">
-    <button type="button" className="flex min-h-9 w-full min-w-0 items-center gap-1.5 px-3 py-2 text-left text-xs hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" title={singleCheckout ? first.path : commonDir} aria-expanded={expanded} aria-controls={id} aria-label={`${expanded ? "Collapse" : "Expand"} repository ${label}`} onClick={toggle}>
+    <button type="button" className="flex min-h-9 w-full min-w-0 items-center gap-1.5 px-3 py-2 text-left text-xs hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:min-h-11" title={singleCheckout ? first.path : commonDir} aria-expanded={expanded} aria-controls={id} aria-label={`${expanded ? "Collapse" : "Expand"} repository ${label}`} onClick={toggle}>
       <Icon name={expanded ? "ChevronDown" : "ChevronRight"} className="size-3 shrink-0 text-muted-foreground" /><Icon name="Folder" className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 truncate font-medium">{name}</span>
-      {singleCheckout ? <span className="flex min-w-0 items-center gap-1 truncate text-muted-foreground"><Icon name="GitBranch" className="size-3 shrink-0" /><span className="truncate">{first.branch}</span></span> : null}
+      <span className="flex min-w-0 flex-1 flex-col gap-x-1.5 @min-[24rem]:flex-row @min-[24rem]:items-center">
+        <span className="min-w-0 truncate font-medium">{name}</span>
+        {singleCheckout ? <span className="flex min-w-0 items-center gap-1 text-muted-foreground"><Icon name="GitBranch" className="size-3 shrink-0" /><span className="truncate">{first.branch}</span></span> : null}
+      </span>
       <span className="ml-auto shrink-0 text-muted-foreground">{tally.files} file{tally.files === 1 ? "" : "s"}</span><Tally {...tally} />
     </button>
     <div id={id} hidden={!expanded} className="min-w-0 space-y-2 pb-2 pl-5 pr-2">
@@ -195,21 +202,23 @@ function EnabledChangesBanner() {
     if (group) group.push(checkout); else groups.set(key, [checkout]);
   }
   if (tally.files === 0 && !repositories.some(repo => repo.comparisonError) && !data?.trackingPending && !error && !data?.errors.length) return null;
-  return <div data-focused-diff-replacement={data && !error && !data.errors.length ? "" : undefined} className="min-w-0 overflow-hidden rounded-lg border border-border bg-surface-raised-solid">
+  return <div data-focused-diff-replacement={data && !error && !data.errors.length ? "" : undefined} className="@container min-w-0 overflow-hidden rounded-lg border border-border bg-surface-raised-solid">
     <div className="flex min-h-9 items-center gap-1 pr-1">
-      <button type="button" className="flex min-w-0 flex-1 items-center gap-1.5 px-3 py-2 text-left text-xs hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" aria-expanded={expanded} aria-controls={`focused-diff-${threadId}`} onClick={() => setExpanded(value => !value)}>
+      <button type="button" className="flex min-w-0 flex-1 items-center gap-1.5 px-3 py-2 text-left text-xs hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:min-h-11" aria-expanded={expanded} aria-controls={`focused-diff-${threadId}`} onClick={() => setExpanded(value => !value)}>
         <Icon name="FileDiff" className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="font-medium">Changes</span>
-        <span className="min-w-0 truncate text-muted-foreground">· {groups.size} repo{groups.size === 1 ? "" : "s"}, {tally.files} file{tally.files === 1 ? "" : "s"},</span>
-        <Tally {...tally} />
-        {repositories.some(repo => repo.files.some(file => file.notice && !file.binary)) ? <span className="text-xs text-muted-foreground">partial</span> : null}
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5">
+          <span className="font-medium">Changes</span>
+          <span className="text-muted-foreground">· {groups.size} repo{groups.size === 1 ? "" : "s"}, {tally.files} file{tally.files === 1 ? "" : "s"},</span>
+          <Tally {...tally} />
+          {repositories.some(repo => repo.files.some(file => file.notice && !file.binary)) ? <span className="text-xs text-muted-foreground">partial</span> : null}
+        </span>
         <Icon name={expanded ? "ChevronUp" : "ChevronDown"} className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
       </button>
-      <Button variant="ghost" size="icon" className="size-7 shrink-0 text-muted-foreground" aria-label="Refresh changes" onClick={refetch}><Icon name="RotateCcw" className="size-3.5" /></Button>
+      <Button variant="ghost" size="icon" className="size-7 shrink-0 text-muted-foreground pointer-coarse:size-11" aria-label="Refresh changes" onClick={refetch}><Icon name="RotateCcw" className="size-3.5" /></Button>
     </div>
-    {error ? <p role="alert" className="px-4 pb-2 text-sm text-destructive">{error}</p> : null}
+    {error ? <p role="alert" className="px-4 pb-2 text-sm text-destructive [overflow-wrap:anywhere]">{error}</p> : null}
     {data?.trackingPending ? <p role="status" className="px-4 pb-2 text-sm text-muted-foreground">Reading the remaining thread history…</p> : null}
-    {data?.errors.map((message, index) => <p key={index} role="alert" className="px-4 pb-2 text-sm text-destructive">{message}</p>)}
+    {data?.errors.map((message, index) => <p key={index} role="alert" className="px-4 pb-2 text-sm text-destructive [overflow-wrap:anywhere]">{message}</p>)}
     <div id={`focused-diff-${threadId}`} hidden={!expanded} className="max-h-96 overflow-y-auto">
       {repositories.length === 0 ? <p className="px-2 py-2 text-sm text-muted-foreground">No uncommitted changes in this thread's tracked repositories.</p> : null}
       {[...groups].map(([key, checkouts]) => <RepositoryGroup key={key} checkouts={checkouts} threadId={threadId} />)}
@@ -223,14 +232,16 @@ function DiffBody({ threadId, selection }: { threadId: string; selection: z.infe
   const load = useCallback(() => rpc.call("diff", { threadId, repositoryPath, path, layer, ...(baseBranch ? { baseBranch } : {}) }), [rpc, threadId, repositoryPath, path, layer, baseBranch]);
   const { data, error, refetch } = usePolling<FileDiff>(load);
   const [view, setView] = useState<"unified" | "split">("unified");
-  return <div className="flex h-full min-h-0 flex-col">
-    <div className="flex flex-wrap items-center gap-2 border-b border-border p-3 text-sm">
-      <div className="min-w-0 flex-1 break-all"><span className="font-medium">{path}</span><p className="text-xs text-muted-foreground">{selection.label} / {layer === "committed" ? "Committed" : layer === "uncommitted" ? "Uncommitted" : layer}{baseBranch ? ` vs ${baseBranch}` : ""}</p></div>
-      <Button variant="ghost" size="sm" aria-pressed={view === "unified"} onClick={() => setView("unified")}>Unified</Button>
-      <Button variant="ghost" size="sm" aria-pressed={view === "split"} onClick={() => setView("split")}>Split</Button>
-      <Button variant="ghost" size="icon" aria-label="Refresh diff" onClick={refetch}><Icon name="RotateCcw" /></Button>
+  return <div className="@container flex h-full min-h-0 min-w-0 flex-col">
+    <div className="flex shrink-0 flex-col gap-2 border-b border-border p-3 text-sm @min-[30rem]:flex-row @min-[30rem]:items-center">
+      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><span className="font-medium">{path}</span><p className="text-xs text-muted-foreground">{selection.label} / {layer === "committed" ? "Committed" : layer === "uncommitted" ? "Uncommitted" : layer}{baseBranch ? ` vs ${baseBranch}` : ""}</p></div>
+      <div className="flex shrink-0 items-center gap-2">
+        <Button variant="ghost" size="sm" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-pressed={view === "unified"} onClick={() => setView("unified")}>Unified</Button>
+        <Button variant="ghost" size="sm" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-pressed={view === "split"} onClick={() => setView("split")}>Split</Button>
+        <Button variant="ghost" size="icon" className="ml-auto pointer-coarse:size-11" aria-label="Refresh diff" onClick={refetch}><Icon name="RotateCcw" /></Button>
+      </div>
     </div>
-    <div className="min-h-0 flex-1 overflow-auto">
+    <div className="min-h-0 min-w-0 flex-1 overflow-auto">
       {data?.patch && data.notice ? <p role="status" className="px-4 py-2 text-sm text-destructive">{data.notice}</p> : null}
       {error ? <p role="alert" className="p-4 text-sm text-destructive">{error}</p> : data === null ? <p role="status" className="p-4 text-sm text-muted-foreground">Loading diff…</p> : data.patch ? <Diff patch={data.patch} path={path} view={view} /> : <p role="status" className="p-4 text-sm text-muted-foreground">{data.notice}</p>}
     </div>

@@ -29,12 +29,15 @@ async function banner(status: () => Snapshot | Promise<Snapshot> = snapshot, thr
   cleanup.push(() => slot.lifecycle.unmount());
   return slot;
 }
-it("does not poll or mount the banner until a project is enabled", async () => {
+it("shows changes without a pinned project when the current thread is eligible", async () => {
   const loaded = await loadPluginApp(app);
-  const slot = renderSlot(loaded.composerCustomizations[0].banners![0], {}, { composer: { scope: { kind: "thread", threadId: "one" } }, rpc: { status: snapshot } });
+  const slot = renderSlot(loaded.composerCustomizations[0].banners![0], {}, { settings: {}, composer: { scope: { kind: "thread", threadId: "one" } }, rpc: { scope: () => ({ enabled: true }), status: snapshot } });
   cleanup.push(() => slot.lifecycle.unmount());
-  expect(slot.queryByText("Changes")).toBeNull();
-  expect(slot.inspection.rpcCalls).toEqual([]);
+  expect(await slot.findByText("Changes")).toBeTruthy();
+  expect(slot.inspection.rpcCalls.map(({ method, input }) => ({ method, input }))).toEqual([
+    { method: "scope", input: { threadId: "one" } },
+    { method: "status", input: { threadId: "one" } },
+  ]);
 });
 it("does not poll status or diff in a different project, including a restored panel", async () => {
   const loaded = await loadPluginApp(app);
@@ -95,7 +98,7 @@ it("keeps zero-line file changes, Git errors, and pending history visible", asyn
 it("loads the selected file through RPC and switches the native viewer to Split", async () => {
   const loaded = await loadPluginApp(app);
   const slot = renderSlot(diffPanel(loaded), { threadId: "one", environment: null, params: { repositoryPath: repository.path, label: repository.label, path: "Cargo.cs", layer: "unstaged" } }, {
-    settings: { project: "selected" }, rpc: { scope: () => ({ enabled: true }), diff: () => ({ patch: "@@ -1 +1 @@\n-old\n+new\n", binary: false, notice: null }) },
+    settings: {}, rpc: { scope: () => ({ enabled: true }), diff: () => ({ patch: "@@ -1 +1 @@\n-old\n+new\n", binary: false, notice: null }) },
   });
   cleanup.push(() => slot.lifecycle.unmount());
   await waitFor(() => expect(slot.inspection.rpcCalls.find(call => call.method === "diff")).toMatchObject({ method: "diff", input: { threadId: "one", repositoryPath: repository.path, path: "Cargo.cs", layer: "unstaged" } }));

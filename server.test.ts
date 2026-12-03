@@ -7,20 +7,20 @@ afterEach(async () => { for (const dispose of disposals.splice(0)) await dispose
 function fileEvent(seq: number, path: string, status = "completed") {
   return { seq, type: "item/completed", data: { item: { type: "fileChange", status, changes: [{ path }] } } };
 }
-async function setup(events: Record<string, ReturnType<typeof fileEvent>[]> = {}, branches: { mergeBaseBranch?: string | null; baseBranch?: string | null; defaultBranch?: string } = {}) {
+async function setup(events: Record<string, ReturnType<typeof fileEvent>[]> = {}, branches: { mergeBaseBranch?: string | null; baseBranch?: string | null; defaultBranch?: string } = {}, settings: { project?: string } = { project: "selected" }) {
   const metadata = new Map<string, Record<string, unknown>>();
   const calls: { method: string; hostId: string; input: unknown }[] = [];
   const host = createFakePluginHost({ pluginId: "focused-diff", sdk: {
-    environments: { get: async () => ({ id: "env", hostId: "host", path: "/workspace", ...branches }) },
+    environments: { get: async ({ environmentId }) => ({ id: environmentId, hostId: "host", path: environmentId === "env-outside" ? "/other-workspace" : "/workspace", ...branches }) },
     threads: {
-      get: async ({ threadId }) => makeThreadResponse({ id: threadId, projectId: threadId === "outside" ? "outside" : "selected", environmentId: "env" }),
+      get: async ({ threadId }) => makeThreadResponse({ id: threadId, projectId: threadId === "outside" ? "outside" : "selected", environmentId: threadId === "outside" ? "env-outside" : threadId === "no-environment" ? null : "env" }),
       getPluginMetadata: async ({ threadId }) => metadata.get(threadId) ?? {},
       updatePluginMetadata: async ({ threadId, set }) => {
         const value = { ...metadata.get(threadId), ...set }; metadata.set(threadId, value); return value;
       },
       events: { list: async ({ threadId, afterSeq, limit }) => (events[threadId] ?? []).filter(event => event.seq > Number(afterSeq)).slice(0, Number(limit)) },
     },
-  }, settings: { project: "selected" }, agentSkillIds: ["focused-diff"], experimental_callHostRpc: async call => {
+  }, settings, agentSkillIds: ["focused-diff"], experimental_callHostRpc: async call => {
     calls.push({ method: call.method, hostId: call.hostId, input: call.input });
     if (call.method === "resolve") {
       const { paths } = call.input as { paths: string[] };
@@ -35,20 +35,47 @@ async function setup(events: Record<string, ReturnType<typeof fileEvent>[]> = {}
 describe("repositories modified by the current thread", () => {
   it("does not track, inspect Git, or write metadata outside the selected project", async () => {
     const { harness, calls, metadata } = await setup({ outside: [fileEvent(1, "/workspace/repos/cargo/a.cs")] });
+    expect(await harness.behavior.callRpc("scope", { threadId: "outside" })).toEqual({ enabled: false });
     expect(await harness.behavior.callRpc("status", { threadId: "outside" })).toEqual({ repositories: [], errors: [], trackedCount: 0, trackingPending: false });
     await harness.behavior.emitThreadEvent("experimental_thread.events", { thread: makeThreadResponse({ id: "outside", projectId: "outside", environmentId: "env" }), sequence: 1 });
     await expect(harness.behavior.callAgentTool("focused_diff_track_repository", { path: "/workspace/repos/cargo" }, { threadId: "outside" })).rejects.toThrow("not enabled");
     expect(calls).toEqual([]); expect(metadata.size).toBe(0);
   });
-  it("selects tools and skills only for the enabled project and stops tracking when disabled", async () => {
-    const { harness, calls, metadata } = await setup({ one: [fileEvent(1, "/workspace/repos/cargo/a.cs")] });
+  it("honors a pinned project until the setting is cleared", async () => {
+    const { harness } = await setup();
     const selected = makePluginAgentConfigurationContext({ project: { id: "selected" } });
     const outside = makePluginAgentConfigurationContext({ project: { id: "outside" } });
     expect(await harness.resolveAgentConfiguration(selected)).toMatchObject({ tools: [expect.objectContaining({ name: "focused_diff_track_repository" })], skills: ["focused-diff"] });
     expect(await harness.resolveAgentConfiguration(outside)).toMatchObject({ tools: [], skills: [] });
     await harness.behavior.setSettings({ project: null });
-    expect(await harness.resolveAgentConfiguration(selected)).toMatchObject({ tools: [], skills: [] });
+    expect(await harness.resolveAgentConfiguration(outside)).toMatchObject({ tools: [expect.objectContaining({ name: "focused_diff_track_repository" })], skills: ["focused-diff"] });
+    expect(await harness.behavior.callRpc("scope", { threadId: "outside" })).toEqual({ enabled: true });
+  });
+  it("uses each thread's own checkout and tracking when no project is pinned", async () => {
+    const { harness, calls, metadata } = await setup({ outside: [fileEvent(1, "/other-workspace/repos/other/a.cs")] }, {}, {});
+    for (const project of ["selected", "outside"]) {
+      const context = makePluginAgentConfigurationContext({ project: { id: project } });
+      expect(await harness.resolveAgentConfiguration(context)).toMatchObject({ tools: [expect.objectContaining({ name: "focused_diff_track_repository" })], skills: ["focused-diff"] });
+    }
+    expect(await harness.behavior.callRpc("scope", { threadId: "one" })).toEqual({ enabled: true });
+    expect(await harness.behavior.callRpc("scope", { threadId: "outside" })).toEqual({ enabled: true });
+    await harness.behavior.runCli(["track", "--path", "/workspace/repos/cargo"], { threadId: "one" });
+    await harness.behavior.emitThreadEvent("experimental_thread.events", { thread: makeThreadResponse({ id: "outside", projectId: "outside", environmentId: "env-outside" }), sequence: 1 });
+    expect(metadata.get("outside")).toMatchObject({ tracking: { cursor: 1, repositories: [{ environmentId: "env-outside", path: "/other-workspace/repos/other" }] } });
     await harness.behavior.callRpc("status", { threadId: "one" });
+    const result = await harness.behavior.runCli(["status", "--json"], { threadId: "outside" });
+    expect(JSON.parse(result.stdout ?? "")).toMatchObject({ trackedCount: 1 });
+    expect(calls.filter(call => call.method === "status").map(call => call.input)).toEqual([
+      { rootPath: "/workspace", repositoryPaths: ["/workspace/repos/cargo"] },
+      { rootPath: "/other-workspace", repositoryPaths: ["/other-workspace/repos/other"] },
+    ]);
+    await harness.behavior.callRpc("diff", { threadId: "outside", repositoryPath: "/other-workspace/repos/other", path: "a.cs", layer: "unstaged" });
+    expect(calls.at(-1)).toMatchObject({ method: "diff", input: { rootPath: "/other-workspace", repositoryPath: "/other-workspace/repos/other" } });
+  });
+  it("does not read Git for threads without an environment in automatic mode", async () => {
+    const { harness, calls, metadata } = await setup({}, {}, {});
+    expect(await harness.behavior.callRpc("scope", { threadId: "no-environment" })).toEqual({ enabled: false });
+    expect(await harness.behavior.callRpc("status", { threadId: "no-environment" })).toMatchObject({ trackedCount: 0 });
     expect(calls).toEqual([]); expect(metadata.size).toBe(0);
   });
   it("backfills successful file changes and keeps another thread's repositories out", async () => {

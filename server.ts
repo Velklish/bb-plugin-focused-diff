@@ -7,10 +7,11 @@ type Tracking = z.infer<typeof trackingSchema>;
 type Environment = Awaited<ReturnType<BbPluginApi["sdk"]["environments"]["get"]>> & { path: string };
 
 export default async function plugin(bb: BbPluginApi) {
-  const settings = bb.settings.define({ project: { type: "project", label: "Enabled Project", description: "Show current changes only for threads in this Project." } });
+  const settings = bb.settings.define({ project: { type: "project", label: "Enabled Project", description: "Optional. Restrict Focused Diff to one Project. Leave unset to use each thread's own Project." } });
   let enabledProject = (await settings.get()).project;
   settings.onChange(next => { enabledProject = next.project; });
-  bb.agents.configure(context => context.project.id === enabledProject
+  const projectEnabled = (projectId: string | null) => !!projectId && (!enabledProject || projectId === enabledProject);
+  bb.agents.configure(context => projectEnabled(context.project.id)
     ? { tools: ["focused_diff_track_repository"], skills: ["focused-diff"] }
     : { tools: [], skills: [] });
   const host = bb.hosts.experimental_client({ contract: hostContract });
@@ -26,7 +27,7 @@ export default async function plugin(bb: BbPluginApi) {
   }
   async function environment(threadId: string) {
     const thread = await bb.sdk.threads.get({ threadId, signal: controller.signal });
-    if (!enabledProject || thread.projectId !== enabledProject) return null;
+    if (!projectEnabled(thread.projectId)) return null;
     if (!thread.environmentId) return null;
     const env = await bb.sdk.environments.get({ environmentId: thread.environmentId, signal: controller.signal });
     return env.path ? { ...env, path: env.path } : null;
@@ -92,7 +93,10 @@ export default async function plugin(bb: BbPluginApi) {
     });
   }
   bb.rpc.register(rpcContract, {
-    scope: async ({ threadId }) => ({ enabled: !!enabledProject && (await bb.sdk.threads.get({ threadId, signal: controller.signal })).projectId === enabledProject }),
+    scope: async ({ threadId }) => {
+      const thread = await bb.sdk.threads.get({ threadId, signal: controller.signal });
+      return { enabled: !!thread.environmentId && projectEnabled(thread.projectId) };
+    },
     status: ({ threadId }) => status(threadId),
     diff: async ({ threadId, repositoryPath, path, layer, baseBranch }) => {
       const env = await environment(threadId);
@@ -106,7 +110,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
   bb.events.on("experimental_thread.events", ({ thread }) => serial(thread.id, async () => {
-    if (!enabledProject || thread.projectId !== enabledProject) return;
+    if (!projectEnabled(thread.projectId)) return;
     const env = await environment(thread.id);
     if (env) await sync(thread.id, env, await tracking(thread.id));
   }).catch(cause => {

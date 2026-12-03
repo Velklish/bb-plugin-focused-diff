@@ -6,6 +6,8 @@ Working from a parent directory can hide changes in nested Git repositories. Foc
 
 Checkouts that share a Git common directory appear in one repository group. If multiple checkouts have changes, each can be collapsed by its branch header. Collapsed checkouts show their file and line totals, and their disclosure state is saved per thread and checkout. One changed checkout shows its branch and files directly under the repository. Independent clones have separate groups even when they share a remote.
 
+In narrow panes, repository and branch names stack, file rows can wrap, and the diff toolbar moves below the file title. Long lines can scroll inside the diff without widening the pane. On touch screens, the Changes controls and diff toolbar have larger tap targets.
+
 While the replacement has a successful snapshot, it hides the built-in Git summary in that composer, including the card around it. Parent-thread and pull-request controls remain visible and keep that card. Disabling the plugin, leaving its enabled Project, or losing the snapshot restores the built-in summary. The global **Show Git changes** setting is not changed. This does not replace the Git panel or timeline diffs.
 
 ## Install and enable
@@ -13,14 +15,14 @@ While the replacement has a successful snapshot, it hides the built-in Git summa
 Requires BB 0.46.0 or later and Plugin SDK 0.6.37 compatibility.
 
 ```sh
-bb plugin install git:https://github.com/Velklish/bb-plugin-focused-diff.git@v0.1.2
+bb plugin install git:https://github.com/Velklish/bb-plugin-focused-diff.git@v0.1.3
 ```
 
-Open **Settings → Installed plugins → Focused Diff** and choose **Enabled Project**. The default is disabled. Each installation enables one Project. Clear the selection to stop tracking; change it to enable another Project.
+By default, Focused Diff uses each thread's own BB Project. It does not save a Project when you open or switch threads. To restrict tracking to one Project, set **Settings → Installed plugins → Focused Diff → Enabled Project**. Clear the selection to return to automatic mode. To stop tracking in every Project, disable the plugin.
 
-BB installs plugins on the server. Focused Diff processes events, reads Git, and contributes its agent tool and skill only for the selected Project. Threads in other Projects have no banner or repository tracking. Changes to tools and skills take effect when BB next constructs the provider session; existing sessions can use the CLI. Previously stored tracking metadata is retained when a Project is disabled.
+BB installs plugins on the server. In automatic mode, Focused Diff works in Projects with thread environments. With an explicit Project selected, threads in other Projects have no banner, Git reads, or repository tracking. Changes to tools and skills take effect when BB next constructs the provider session; existing sessions can use the CLI. Switching modes retains previously stored tracking metadata.
 
-BB also registers the **Focused Diff** panel launcher globally. It may appear in other Projects; opening it there shows an inactive state without diff polling or Git reads. The current Plugin SDK does not offer a Project visibility filter for this launcher.
+BB also registers the **Focused Diff** panel launcher globally. In a thread excluded by the Project setting, the panel shows an inactive state without diff polling or Git reads. The current Plugin SDK does not offer a Project visibility filter for this launcher.
 
 ## Which repositories appear?
 
@@ -34,7 +36,7 @@ bb focused-diff status --json
 bb focused-diff track --thread thr_example --path /projects/sample-app --json
 ```
 
-Register repositories you modify, not read-only dependencies or temporary test fixtures. Commands reject registration and diff access outside the enabled Project. Registration changes thread metadata, not Git files or the index.
+Register repositories you modify, not read-only dependencies or temporary test fixtures. A pinned Project still limits registration and diff access to that Project. Registration changes thread metadata, not Git files or the index.
 
 `status --json` returns one entry per changed checkout in `repositories`, with its path and Git `commonDir`. The card uses `commonDir` to group the entries.
 
