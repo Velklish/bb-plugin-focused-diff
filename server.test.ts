@@ -9,11 +9,12 @@ function fileEvent(seq: number, path: string, status = "completed") {
 }
 async function setup(events: Record<string, ReturnType<typeof fileEvent>[]> = {}, branches: { mergeBaseBranch?: string | null; baseBranch?: string | null; defaultBranch?: string } = {}, settings: { project?: string } = { project: "selected" }) {
   const metadata = new Map<string, Record<string, unknown>>();
+  const threadEnvironments = new Map<string, string | null>([["outside", "env-outside"], ["no-environment", null]]);
   const calls: { method: string; hostId: string; input: unknown }[] = [];
   const host = createFakePluginHost({ pluginId: "focused-diff", sdk: {
     environments: { get: async ({ environmentId }) => ({ id: environmentId, hostId: "host", path: environmentId === "env-outside" ? "/other-workspace" : "/workspace", ...branches }) },
     threads: {
-      get: async ({ threadId }) => makeThreadResponse({ id: threadId, projectId: threadId === "outside" ? "outside" : "selected", environmentId: threadId === "outside" ? "env-outside" : threadId === "no-environment" ? null : "env" }),
+      get: async ({ threadId }) => makeThreadResponse({ id: threadId, projectId: threadId === "outside" ? "outside" : "selected", environmentId: threadEnvironments.has(threadId) ? threadEnvironments.get(threadId) : "env" }),
       getPluginMetadata: async ({ threadId }) => metadata.get(threadId) ?? {},
       updatePluginMetadata: async ({ threadId, set }) => {
         const value = { ...metadata.get(threadId), ...set }; metadata.set(threadId, value); return value;
@@ -30,7 +31,7 @@ async function setup(events: Record<string, ReturnType<typeof fileEvent>[]> = {}
     return { patch: "@@ -1 +1 @@\n-old\n+new\n", binary: false, notice: null };
   } });
   await plugin(host.bb); disposals.push(() => host.harness.lifecycle.dispose());
-  return { ...host, metadata, calls };
+  return { ...host, metadata, calls, threadEnvironments };
 }
 describe("repositories modified by the current thread", () => {
   it("does not track, inspect Git, or write metadata outside the selected project", async () => {
@@ -72,11 +73,14 @@ describe("repositories modified by the current thread", () => {
     await harness.behavior.callRpc("diff", { threadId: "outside", repositoryPath: "/other-workspace/repos/other", path: "a.cs", layer: "unstaged" });
     expect(calls.at(-1)).toMatchObject({ method: "diff", input: { rootPath: "/other-workspace", repositoryPath: "/other-workspace/repos/other" } });
   });
-  it("does not read Git for threads without an environment in automatic mode", async () => {
-    const { harness, calls, metadata } = await setup({}, {}, {});
-    expect(await harness.behavior.callRpc("scope", { threadId: "no-environment" })).toEqual({ enabled: false });
+  it("waits for the environment to attach before reading Git in automatic mode", async () => {
+    const { harness, calls, metadata, threadEnvironments } = await setup({}, {}, {});
+    expect(await harness.behavior.callRpc("scope", { threadId: "no-environment" })).toEqual({ enabled: true });
     expect(await harness.behavior.callRpc("status", { threadId: "no-environment" })).toMatchObject({ trackedCount: 0 });
     expect(calls).toEqual([]); expect(metadata.size).toBe(0);
+    threadEnvironments.set("no-environment", "env");
+    await harness.behavior.callRpc("status", { threadId: "no-environment" });
+    expect(calls).toEqual([{ method: "status", hostId: "host", input: { rootPath: "/workspace", repositoryPaths: [] } }]);
   });
   it("backfills successful file changes and keeps another thread's repositories out", async () => {
     const { harness, calls, metadata } = await setup({ one: [fileEvent(1, "/workspace/repos/cargo/a.cs"), fileEvent(2, "/workspace/repos/unrelated/a.cs", "failed")], two: [fileEvent(3, "/workspace/repos/other/a.cs")] });

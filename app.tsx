@@ -6,7 +6,7 @@ import { Button } from "./components/ui/button";
 import { Icon } from "./components/ui/icon";
 import { mountNativeTracker } from "./native-tracker";
 
-function usePolling<T>(load: () => Promise<T>) {
+function usePolling<T>(threadId: string, load: () => Promise<T>) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const refresh = useRef<() => void>(() => {});
@@ -43,7 +43,9 @@ function usePolling<T>(load: () => Promise<T>) {
     return () => { disposed = true; clearTimeout(timer); document.removeEventListener("visibilitychange", visible); refresh.current = () => {}; };
   }, [load]);
   const refetch = useCallback(() => refresh.current(), []);
-  useRealtime("tracked", refetch);
+  useRealtime("tracked", payload => {
+    if (payload && typeof payload === "object" && "threadId" in payload && payload.threadId === threadId) refetch();
+  });
   return { data, error, refetch };
 }
 export function totals(repositories: RepositoryChanges[]) {
@@ -178,7 +180,7 @@ function RepositoryGroup({ checkouts, threadId }: { checkouts: RepositoryChanges
       <Icon name={expanded ? "ChevronDown" : "ChevronRight"} className="size-3 shrink-0 text-muted-foreground" /><Icon name="Folder" className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="flex min-w-0 flex-1 flex-col gap-x-1.5 @min-[24rem]:flex-row @min-[24rem]:items-center">
         <span className="min-w-0 truncate font-medium">{name}</span>
-        {singleCheckout ? <span className="flex min-w-0 items-center gap-1 text-muted-foreground"><Icon name="GitBranch" className="size-3 shrink-0" /><span className="truncate">{first.branch}</span></span> : null}
+        {singleCheckout ? <span className="flex min-w-0 items-center gap-1 text-muted-foreground"><Icon name="GitBranch" className="size-3 shrink-0" /><span className="min-w-0 truncate">{first.branch}</span></span> : null}
       </span>
       <span className="ml-auto shrink-0 text-muted-foreground">{tally.files} file{tally.files === 1 ? "" : "s"}</span><Tally {...tally} />
     </button>
@@ -192,7 +194,7 @@ function EnabledChangesBanner() {
   const threadId = composer.scope.kind === "thread" ? composer.scope.threadId : "";
   const rpc = useRpc<typeof rpcContract>();
   const load = useCallback(() => rpc.call("status", { threadId }), [rpc, threadId]);
-  const { data, error, refetch } = usePolling<Snapshot>(load);
+  const { data, error, refetch } = usePolling<Snapshot>(threadId, load);
   const [expanded, setExpanded] = useState(false);
   const repositories = data?.repositories ?? [], tally = totals(repositories);
   const groups = new Map<string, RepositoryChanges[]>();
@@ -230,7 +232,7 @@ function DiffBody({ threadId, selection }: { threadId: string; selection: z.infe
   const rpc = useRpc<typeof rpcContract>();
   const { repositoryPath, path, layer, baseBranch } = selection;
   const load = useCallback(() => rpc.call("diff", { threadId, repositoryPath, path, layer, ...(baseBranch ? { baseBranch } : {}) }), [rpc, threadId, repositoryPath, path, layer, baseBranch]);
-  const { data, error, refetch } = usePolling<FileDiff>(load);
+  const { data, error, refetch } = usePolling<FileDiff>(threadId, load);
   const [view, setView] = useState<"unified" | "split">("unified");
   return <div className="@container flex h-full min-h-0 min-w-0 flex-col">
     <div className="flex shrink-0 flex-col gap-2 border-b border-border p-3 text-sm @min-[30rem]:flex-row @min-[30rem]:items-center">

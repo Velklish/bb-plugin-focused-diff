@@ -54,7 +54,7 @@ Unresolved conflicts remain visible with a **Conflict** notice even when the wor
 
 Opening an Uncommitted patch evaluates only the selected candidate: the plugin does not read unrelated untracked-file contents or build private indexes for unrelated recreated files. Git still inspects the working tree to discover changes and renames; errors in that shared discovery can fail the request. The full list evaluates all candidates and keeps batched Git line counts. Neither operation caches state between requests.
 
-The banner and open diff refresh every five seconds and pause periodic reads while the browser is hidden. **Refresh** updates immediately. Closing the UI stops its polling.
+The banner and open diff refresh every five seconds and pause periodic reads while the browser is hidden. **Refresh** updates immediately. A repository tracked in one thread refreshes only that thread's views. Closing the UI stops its polling.
 
 The card hides when there are no changed files or comparison errors. It keeps watching for new changes and reappears automatically. Git errors and pending history remain visible; binary files and renames can still appear with zero line counts. A failed status request or repository read restores the built-in summary as a fallback.
 

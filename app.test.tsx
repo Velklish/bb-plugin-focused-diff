@@ -87,6 +87,24 @@ it("hides a clean summary on Refresh, reappears on changes, and shows request fa
   fireEvent.click(slot.getByRole("button", { name: "Refresh changes" }));
   expect(await slot.findByRole("alert")).toHaveProperty("textContent", "Host unavailable");
 });
+it("keeps polling a fresh thread and ignores tracked events from other threads", async () => {
+  vi.useFakeTimers();
+  try {
+    let state: Snapshot = { repositories: [], errors: [], trackedCount: 0, trackingPending: false };
+    const status = vi.fn(() => state);
+    const slot = await banner(status);
+    await act(async () => {});
+    expect(status).toHaveBeenCalledTimes(1);
+    expect(slot.queryByText("Changes")).toBeNull();
+    await slot.behavior.emitRealtime("tracked", { threadId: "other" });
+    expect(status).toHaveBeenCalledTimes(1);
+    state = snapshot();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(slot.queryByText("Changes")).not.toBeNull();
+    await slot.behavior.emitRealtime("tracked", { threadId: "one" });
+    expect(status).toHaveBeenCalledTimes(3);
+  } finally { vi.useRealTimers(); }
+});
 it("keeps zero-line file changes, Git errors, and pending history visible", async () => {
   const binary = await banner(() => ({ ...snapshot(), repositories: [{ ...repository, files: [{ ...file("unstaged"), binary: true, additions: 0, deletions: 0 }] }] }));
   await binary.findByText("Changes");

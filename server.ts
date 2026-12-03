@@ -95,7 +95,7 @@ export default async function plugin(bb: BbPluginApi) {
   bb.rpc.register(rpcContract, {
     scope: async ({ threadId }) => {
       const thread = await bb.sdk.threads.get({ threadId, signal: controller.signal });
-      return { enabled: !!thread.environmentId && projectEnabled(thread.projectId) };
+      return { enabled: projectEnabled(thread.projectId) };
     },
     status: ({ threadId }) => status(threadId),
     diff: async ({ threadId, repositoryPath, path, layer, baseBranch }) => {
